@@ -2,6 +2,8 @@
 #include <stdbool.h>
 #include "level_loading.h"
 #include <zlib.h>
+#include <limits.h>
+#include <stdint.h>
 #include <ctype.h>
 #include <string.h>
 #include <stdio.h>
@@ -246,51 +248,57 @@ int base64_decode(const char *in, unsigned char *out) {
     return len;
 }
 
-uLongf get_uncompressed_size(unsigned char *data, int data_len) {
-    z_stream strm;
-    memset(&strm, 0, sizeof(strm));
+/* Retain the two-pass exact-size strategy: it avoids reallocating large
+ * level strings in the EE heap. A size is valid only at Z_STREAM_END. */
+static bool get_uncompressed_size(unsigned char *data, int data_len, uLongf *size) {
+    if (!data || data_len <= 0 || !size) return false;
+    z_stream strm = {0};
     strm.next_in = data;
-    strm.avail_in = data_len;
-
-    if (inflateInit2(&strm, 15 | 32) != Z_OK) {  // auto-detect gzip/zlib
-        return 0;
-    }
+    strm.avail_in = (uInt)data_len;
+    if (inflateInit2(&strm, 15 | 32) != Z_OK) return false;
 
     uLongf total_out = 0;
     unsigned char buf[4096];
-
-    do {
+    bool ok = false;
+    for (;;) {
+        uInt before = strm.avail_in;
         strm.next_out = buf;
         strm.avail_out = sizeof(buf);
         int ret = inflate(&strm, Z_NO_FLUSH);
-        if (ret == Z_STREAM_ERROR || ret == Z_DATA_ERROR || ret == Z_MEM_ERROR) {
-            inflateEnd(&strm);
-            return 0;
+        size_t produced = sizeof(buf) - strm.avail_out;
+        /* The second pass uses uInt avail_out and needs a terminating byte. */
+        if (produced > UINT_MAX - total_out ||
+            (uint64_t)total_out + produced >= SIZE_MAX) break;
+        total_out += produced;
+        if (ret == Z_STREAM_END) {
+            *size = total_out;
+            ok = true;
+            break;
         }
-        total_out += sizeof(buf) - strm.avail_out;
-        if (ret == Z_STREAM_END) break;
-    } while (strm.avail_in > 0);
-
+        if (ret != Z_OK || (!produced && before == strm.avail_in)) break;
+    }
     inflateEnd(&strm);
-    return total_out;
+    return ok;
 }
 
-
 char *decompress_data(unsigned char *data, int data_len, uLongf *out_len) {
-    uLongf final_size = get_uncompressed_size(data, data_len);
+    if (!out_len) return NULL;
+    *out_len = 0;
+    uLongf final_size;
+    if (!get_uncompressed_size(data, data_len, &final_size)) {
+        output_log("Invalid or incomplete compressed level\n");
+        return NULL;
+    }
     printf("Decompressing to a final size of %lu bytes...\n", (unsigned long)final_size);
 
     z_stream strm = {0};
     strm.next_in = data;
-    strm.avail_in = data_len;
-
-    if (inflateInit2(&strm, 15 | 32) != Z_OK) {   // auto-detect gzip/zlib
+    strm.avail_in = (uInt)data_len;
+    if (inflateInit2(&strm, 15 | 32) != Z_OK) {
         output_log("Failed to initialize zlib stream for GZIP\n");
         return NULL;
     }
-
-    // Allocate exactly enough memory (+1 for null terminator if needed)
-    char *out = malloc(final_size + 1);
+    char *out = malloc((size_t)final_size + 1);
     if (!out) {
         output_log("malloc failed for %lu bytes\n", (unsigned long)final_size);
         inflateEnd(&strm);
@@ -298,21 +306,18 @@ char *decompress_data(unsigned char *data, int data_len, uLongf *out_len) {
     }
 
     strm.next_out = (Bytef *)out;
-    strm.avail_out = final_size;
-
+    /* Empty streams still need a nonzero output capacity for zlib. */
+    strm.avail_out = final_size ? (uInt)final_size : 1;
     int ret = inflate(&strm, Z_FINISH);
-    if (ret != Z_STREAM_END) {
-        output_log("inflate failed with code %d\n", ret);
+    if (ret != Z_STREAM_END || strm.total_out != final_size) {
+        output_log("inflate failed or size mismatch (code %d)\n", ret);
         free(out);
         inflateEnd(&strm);
         return NULL;
     }
-
     *out_len = strm.total_out;
-    out[*out_len] = '\0'; // Null-terminate if treating as string
-
+    out[*out_len] = '\0';
     inflateEnd(&strm);
-
     printf("Decompressed %lu bytes successfully\n", (unsigned long)*out_len);
     return out;
 }
