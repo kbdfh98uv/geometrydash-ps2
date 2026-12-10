@@ -401,9 +401,11 @@ char *decompress_level(char *data) {
         return NULL;
     }
     int decoded_len = base64_decode(b64, decoded);
+    /* The compressed bytes are independent of the Base64 text. Release
+     * that staging allocation before zlib allocates the output. */
+    free(b64);
     if (decoded_len <= 0) {
         output_log("Failed to decode base64\n");
-        free(b64);
         free(decoded);
         return NULL;
     }
@@ -413,13 +415,11 @@ char *decompress_level(char *data) {
     if (!decompressed) {
         output_log("Decompression failed (check zlib error above)\n");
         free(decoded);
-        free(b64);
         return NULL;
     }
 
     free(decoded);
-    free(b64);
-    
+
     return decompressed;
 }
 
@@ -1622,26 +1622,29 @@ int load_level(char *path) {
     // Get level starting colors
     char *metaStr = get_metadata_value(data, "kS38");
     channelCount = parse_color_channels(metaStr, &colorChannels);
+    /* The channel parser stores values, not pointers into this string. */
+    free(metaStr);
 
     // Fallback to pre 2.0 color keys
     if (!channelCount) {
         channelCount = parse_old_channels(data, &colorChannels);
     }
 
+    if (channelCount >= 0) load_level_info(level, data);
+
+    /* Metadata has been copied into level_info. Release the original GMD
+     * before building the object arrays and section tables. Raw levels
+     * may alias the original buffer, so keep that allocation until done. */
+    if (data != level) free(level);
+
     int returned = 4;
     if (channelCount >= 0) {
-        load_level_info(level, data);
-
         // Minimum size
         level_info.last_obj_x = 570.f;
 
         returned = parse_string(data);
     }
-
-    /* decompress_level may return the original file buffer for raw levels. */
-    if (data != level) free(data);
-    free(metaStr);
-    free(level);
+    free(data);
 
     if (returned) {
         /* The caller returns to the menu without calling unload_level().
