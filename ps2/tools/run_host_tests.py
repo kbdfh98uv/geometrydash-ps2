@@ -41,7 +41,8 @@ def main():
             subprocess.run([str(exe)], cwd=ROOT, check=True)
     subprocess.run([sys.executable, str(ROOT / "ps2/tests/test_level_ownership.py")], cwd=ROOT, check=True)
     subprocess.run([sys.executable, str(ROOT / "ps2/tests/test_trigger_ownership.py")], cwd=ROOT, check=True)
-    print(f"PASS: {len(TESTS) + 2} host smoke tests")
+    subprocess.run([sys.executable, str(ROOT / "ps2/tests/test_compressed_levels.py")], cwd=ROOT, check=True)
+    print(f"PASS: {len(TESTS) + 3} host smoke tests")
 
 if __name__ == "__main__":
     main()
