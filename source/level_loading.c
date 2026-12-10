@@ -366,6 +366,10 @@ char *decompress_level(char *data) {
     fix_base64_url(b64);
 
     unsigned char *decoded = malloc(strlen(b64));
+    if (!decoded) {
+        free(b64);
+        return NULL;
+    }
     int decoded_len = base64_decode(b64, decoded);
     if (decoded_len <= 0) {
         output_log("Failed to decode base64\n");
@@ -1160,97 +1164,97 @@ void free_arrays() {
 
 bool init_arrays(int count) {
     objects.random = malloc(sizeof(int) * count);
-    if (!objects.random) return false;
+    if (!objects.random) goto fail;
 
     objects.id = malloc(sizeof(int) * count);
-    if (!objects.id) return false;
+    if (!objects.id) goto fail;
     
     objects.x = malloc(sizeof(float) * count);
-    if (!objects.x) return false;
+    if (!objects.x) goto fail;
     
     objects.y = malloc(sizeof(float) * count);
-    if (!objects.y) return false;
+    if (!objects.y) goto fail;
 
     objects.rotation = malloc(sizeof(float) * count);
-    if (!objects.rotation) return false;
+    if (!objects.rotation) goto fail;
 
     objects.zlayer = malloc(sizeof(int) * count);
-    if (!objects.zlayer) return false;
+    if (!objects.zlayer) goto fail;
     
     objects.zorder = malloc(sizeof(int) * count);
-    if (!objects.zorder) return false;
+    if (!objects.zorder) goto fail;
     
     objects.trig_duration = malloc(sizeof(float) * count);
-    if (!objects.trig_duration) return false;
+    if (!objects.trig_duration) goto fail;
     
     objects.opacity = malloc(sizeof(float) * count);
-    if (!objects.opacity) return false;
+    if (!objects.opacity) goto fail;
     
     objects.width = malloc(sizeof(float) * count);
-    if (!objects.width) return false;
+    if (!objects.width) goto fail;
     
     objects.height = malloc(sizeof(float) * count);
-    if (!objects.height) return false;
+    if (!objects.height) goto fail;
 
     objects.v1p9_col_channel = malloc(sizeof(unsigned short) * count);
-    if (!objects.v1p9_col_channel) return false;
+    if (!objects.v1p9_col_channel) goto fail;
     
     objects.col_channel = malloc(sizeof(unsigned short) * count);
-    if (!objects.col_channel) return false;
+    if (!objects.col_channel) goto fail;
     
     objects.detail_col_channel = malloc(sizeof(unsigned short) * count);
-    if (!objects.detail_col_channel) return false;
+    if (!objects.detail_col_channel) goto fail;
     
     objects.target_color_id = malloc(sizeof(unsigned short) * count);
-    if (!objects.target_color_id) return false;
+    if (!objects.target_color_id) goto fail;
     
     objects.hitbox_counter = malloc(sizeof(unsigned short) * count);
-    if (!objects.hitbox_counter) return false;
+    if (!objects.hitbox_counter) goto fail;
 
     objects.transition_applied = malloc(sizeof(unsigned char) * count);
-    if (!objects.transition_applied) return false;
+    if (!objects.transition_applied) goto fail;
     
     objects.trig_colorR = malloc(sizeof(unsigned char) * count);
-    if (!objects.trig_colorR) return false;
+    if (!objects.trig_colorR) goto fail;
     
     objects.trig_colorG = malloc(sizeof(unsigned char) * count);
-    if (!objects.trig_colorG) return false;
+    if (!objects.trig_colorG) goto fail;
     
     objects.trig_colorB = malloc(sizeof(unsigned char) * count);
-    if (!objects.trig_colorB) return false;
+    if (!objects.trig_colorB) goto fail;
     
     objects.orientation = malloc(sizeof(unsigned char) * count);
-    if (!objects.orientation) return false;
+    if (!objects.orientation) goto fail;
     
     objects.tintGround = malloc(sizeof(bool) * count);
-    if (!objects.tintGround) return false;
+    if (!objects.tintGround) goto fail;
     
     objects.p1_color = malloc(sizeof(bool) * count);
-    if (!objects.p1_color) return false;
+    if (!objects.p1_color) goto fail;
     
     objects.p2_color = malloc(sizeof(bool) * count);
-    if (!objects.p2_color) return false;
+    if (!objects.p2_color) goto fail;
     
     objects.blending = malloc(sizeof(bool) * count);
-    if (!objects.blending) return false;
+    if (!objects.blending) goto fail;
     
     objects.touch_triggered = malloc(sizeof(bool) * count);
-    if (!objects.touch_triggered) return false;
+    if (!objects.touch_triggered) goto fail;
     
     objects.flippedH = malloc(sizeof(bool) * count);
-    if (!objects.flippedH) return false;
+    if (!objects.flippedH) goto fail;
     
     objects.flippedV = malloc(sizeof(bool) * count);
-    if (!objects.flippedV) return false;
+    if (!objects.flippedV) goto fail;
     
     objects.toggled = malloc(sizeof(bool) * count);
-    if (!objects.toggled) return false;
+    if (!objects.toggled) goto fail;
     
     objects.activated = malloc(sizeof(u8) * count);
-    if (!objects.activated) return false;
+    if (!objects.activated) goto fail;
     
     objects.collided = malloc(sizeof(u8) * count);
-    if (!objects.collided) return false;
+    if (!objects.collided) goto fail;
 
     // Initialize the values
     memset(objects.random,             0, sizeof(int) * count);
@@ -1286,6 +1290,10 @@ bool init_arrays(int count) {
     memset(objects.collided,           0, sizeof(u8) * count);
 
     return true;
+
+fail:
+    free_arrays();
+    return false;
 }
 
 int compare_coins(const void *a, const void *b) {
@@ -1320,6 +1328,7 @@ int parse_string(const char *levelString) {
 
     if (!init_arrays(totalCount)) {
         output_log("Failed to allocate object array\n");
+        free_string_array(sections, sectionCount);
         return 4;
     }
 
@@ -1557,7 +1566,10 @@ int load_level(char *path) {
     if (!level) return 1;
 
     char *data = decompress_level(level);
-    if (!data) return 2;
+    if (!data) {
+        free(level);
+        return 2;
+    }
 
     // Get level starting colors
     char *metaStr = get_metadata_value(data, "kS38");
@@ -1575,12 +1587,28 @@ int load_level(char *path) {
 
     int returned = parse_string(data);
 
-    free(data);
+    /* decompress_level may return the original file buffer for raw levels. */
+    if (data != level) free(data);
     free(metaStr);
-
-    if (returned) return returned;
-    
     free(level);
+
+    if (returned) {
+        /* The caller returns to the menu without calling unload_level().
+         * Only release resources owned by the incomplete parse; leave music,
+         * particle systems and the current sprite sheets untouched. */
+#if defined(__PSP__) || defined(__PS2__)
+        trig2_free();
+        tp_count = 0;
+        text_objects_clear();
+#endif
+        free_arrays();
+        free_sections();
+        objects.count = 0;
+        free(colorChannels);
+        colorChannels = NULL;
+        channelCount = 0;
+        return returned;
+    }
 
     init_col_channels();
     set_color_channels();
