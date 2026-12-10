@@ -514,195 +514,195 @@ void parse_color_channel(GDColorChannel *channels, int i, char *channel_string) 
     free_string_array(kvs, kvCount);
 }
 
+
+/* Metadata values are individually owned by the caller. Consume them while
+ * building the legacy channels instead of leaking strings across level loads. */
+static bool read_old_color_int(const char *level, const char *key, int *value) {
+    char *text = get_metadata_value(level, key);
+    if (!text) return false;
+    *value = atoi(text);
+    free(text);
+    return true;
+}
+
+static bool grow_old_channels(GDColorChannel **channels, int count) {
+    GDColorChannel *next = realloc(*channels, sizeof(**channels) * count);
+    if (!next) return false;
+    *channels = next;
+    return true;
+}
+
 int parse_old_channels(char *level_string, GDColorChannel **outArray) {
     GDColorChannel *channels = malloc(sizeof(GDColorChannel) * 2);
     if (!channels) {
         output_log("Couldn't alloc initial pre 2.0 color channels\n");
-        return 0;
+        return -1;
     }
 
     char *v19_bg = get_metadata_value(level_string, "kS29");
-
     int i = 0;
 
     if (v19_bg) { // 1.9 only
         parse_color_channel(channels, i, v19_bg);
-        channels[i].channelID = CHANNEL_BG;
-        i++;
+        free(v19_bg);
+        channels[i++].channelID = CHANNEL_BG;
 
-        parse_color_channel(channels, i, get_metadata_value(level_string, "kS30"));
-        channels[i].channelID = CHANNEL_GROUND;
-        i++;
+        char *ground = get_metadata_value(level_string, "kS30");
+        parse_color_channel(channels, i, ground ? ground : "");
+        free(ground);
+        channels[i++].channelID = CHANNEL_GROUND;
 
-        char *line = get_metadata_value(level_string, "kS31");
-        if (line) {
-            channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-            parse_color_channel(channels, i, line);
-            channels[i].channelID = CHANNEL_LINE;
-            i++;
+        {
+            char *text = get_metadata_value(level_string, "kS31");
+            if (text) {
+                if (!grow_old_channels(&channels, i + 1)) {
+                    free(text);
+                    goto fail;
+                }
+                parse_color_channel(channels, i, text);
+                free(text);
+                channels[i++].channelID = CHANNEL_LINE;
+            }
         }
-        
-        char *obj = get_metadata_value(level_string, "kS32");
-        if (obj) {
-            channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-            parse_color_channel(channels, i, obj);
-            channels[i].channelID = CHANNEL_OBJ;
-            i++;
+        {
+            char *text = get_metadata_value(level_string, "kS32");
+            if (text) {
+                if (!grow_old_channels(&channels, i + 1)) {
+                    free(text);
+                    goto fail;
+                }
+                parse_color_channel(channels, i, text);
+                free(text);
+                channels[i++].channelID = CHANNEL_OBJ;
+            }
+        }
+        {
+            char *text = get_metadata_value(level_string, "kS33");
+            if (text) {
+                if (!grow_old_channels(&channels, i + 1)) {
+                    free(text);
+                    goto fail;
+                }
+                parse_color_channel(channels, i, text);
+                free(text);
+                channels[i++].channelID = 1;
+            }
+        }
+        {
+            char *text = get_metadata_value(level_string, "kS34");
+            if (text) {
+                if (!grow_old_channels(&channels, i + 1)) {
+                    free(text);
+                    goto fail;
+                }
+                parse_color_channel(channels, i, text);
+                free(text);
+                channels[i++].channelID = 2;
+            }
+        }
+        {
+            char *text = get_metadata_value(level_string, "kS35");
+            if (text) {
+                if (!grow_old_channels(&channels, i + 1)) {
+                    free(text);
+                    goto fail;
+                }
+                parse_color_channel(channels, i, text);
+                free(text);
+                channels[i++].channelID = 3;
+            }
+        }
+        {
+            char *text = get_metadata_value(level_string, "kS36");
+            if (text) {
+                if (!grow_old_channels(&channels, i + 1)) {
+                    free(text);
+                    goto fail;
+                }
+                parse_color_channel(channels, i, text);
+                free(text);
+                channels[i++].channelID = 4;
+            }
+        }
+        {
+            char *text = get_metadata_value(level_string, "kS37");
+            if (text) {
+                if (!grow_old_channels(&channels, i + 1)) {
+                    free(text);
+                    goto fail;
+                }
+                parse_color_channel(channels, i, text);
+                free(text);
+                channels[i++].channelID = CHANNEL_3DL;
+            }
         }
 
-        char *col1 = get_metadata_value(level_string, "kS33");
-        if (col1) {
-            channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-            parse_color_channel(channels, i, col1);
-            channels[i].channelID = 1;
-            i++;
-        }
-
-        char *col2 = get_metadata_value(level_string, "kS34");
-        if (col2) {
-            channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-            parse_color_channel(channels, i, col2);
-            channels[i].channelID = 2;
-            i++;
-        }
-
-        char *col3 = get_metadata_value(level_string, "kS35");
-        if (col3) {
-            channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-            parse_color_channel(channels, i, col3);
-            channels[i].channelID = 3;
-            i++;
-        }
-
-        char *col4 = get_metadata_value(level_string, "kS36");
-        if (col4) {
-            channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-            parse_color_channel(channels, i, col4);
-            channels[i].channelID = 4;
-            i++;
-        }
-
-        char *dl3 = get_metadata_value(level_string, "kS37");
-        if (dl3) {
-            channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-            parse_color_channel(channels, i, dl3);
-            channels[i].channelID = CHANNEL_3DL;
-            i++;
-        }
-        
         *outArray = channels;
         return i;
     }
 
-    // Pre 1.9
-    int bg_r = atoi(get_metadata_value(level_string, "kS1"));
-    int bg_g = atoi(get_metadata_value(level_string, "kS2"));
-    int bg_b = atoi(get_metadata_value(level_string, "kS3"));
-
+    // Pre 1.9: the original mandatory RGB triples, optional player colors.
     GDColorChannel bg_channel = {0};
     bg_channel.channelID = CHANNEL_BG;
-    bg_channel.fromRed = bg_r;
-    bg_channel.fromGreen = bg_g;
-    bg_channel.fromBlue = bg_b;
-
-    char *bg_player_color = get_metadata_value(level_string, "kS16");
-    if (bg_player_color) {
-       bg_channel.playerColor = atoi(bg_player_color);
-    }
-
-    channels[i] = bg_channel;
-
-    i++;
-
-    int g_r = atoi(get_metadata_value(level_string, "kS4"));
-    int g_g = atoi(get_metadata_value(level_string, "kS5"));
-    int g_b = atoi(get_metadata_value(level_string, "kS6"));
+    if (!read_old_color_int(level_string, "kS1", &bg_channel.fromRed) ||
+        !read_old_color_int(level_string, "kS2", &bg_channel.fromGreen) ||
+        !read_old_color_int(level_string, "kS3", &bg_channel.fromBlue)) goto fail;
+    read_old_color_int(level_string, "kS16", &bg_channel.playerColor);
+    channels[i++] = bg_channel;
 
     GDColorChannel g_channel = {0};
     g_channel.channelID = CHANNEL_GROUND;
-    g_channel.fromRed = g_r;
-    g_channel.fromGreen = g_g;
-    g_channel.fromBlue = g_b;
+    if (!read_old_color_int(level_string, "kS4", &g_channel.fromRed) ||
+        !read_old_color_int(level_string, "kS5", &g_channel.fromGreen) ||
+        !read_old_color_int(level_string, "kS6", &g_channel.fromBlue)) goto fail;
+    read_old_color_int(level_string, "kS17", &g_channel.playerColor);
+    channels[i++] = g_channel;
 
-    char *g_player_color = get_metadata_value(level_string, "kS17");
-    if (g_player_color) {
-        g_channel.playerColor = atoi(g_player_color);
-    }
-    
-    channels[i] = g_channel;
-    i++;
-
-    char *line_r = get_metadata_value(level_string, "kS7");
-    char *line_g = get_metadata_value(level_string, "kS8");
-    char *line_b = get_metadata_value(level_string, "kS9");
-
-    if (line_r && line_g && line_b) {
+    {
         GDColorChannel line_channel = {0};
         line_channel.channelID = CHANNEL_LINE;
-        line_channel.fromRed = atoi(line_r);
-        line_channel.fromGreen = atoi(line_g);
-        line_channel.fromBlue = atoi(line_b);
-        
-        char *line_player_color = get_metadata_value(level_string, "kS18");
-        if (line_player_color) {
-            line_channel.playerColor = atoi(line_player_color);
+        if (read_old_color_int(level_string, "kS7", &line_channel.fromRed) &&
+            read_old_color_int(level_string, "kS8", &line_channel.fromGreen) &&
+            read_old_color_int(level_string, "kS9", &line_channel.fromBlue)) {
+            read_old_color_int(level_string, "kS18", &line_channel.playerColor);
+            if (!grow_old_channels(&channels, i + 1)) goto fail;
+            channels[i++] = line_channel;
         }
-
-        channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-        channels[i] = line_channel;
-        i++;
     }
 
-    char *obj_r = get_metadata_value(level_string, "kS10");
-    char *obj_g = get_metadata_value(level_string, "kS11");
-    char *obj_b = get_metadata_value(level_string, "kS12");
-
-    if (obj_r && obj_g && obj_b) {
+    {
         GDColorChannel obj_channel = {0};
         obj_channel.channelID = CHANNEL_OBJ;
-        obj_channel.fromRed = atoi(obj_r);
-        obj_channel.fromGreen = atoi(obj_g);
-        obj_channel.fromBlue = atoi(obj_b);
-
-        char *obj_player_color = get_metadata_value(level_string, "kS19");
-        if (obj_player_color) {
-            obj_channel.playerColor = atoi(obj_player_color);
+        if (read_old_color_int(level_string, "kS10", &obj_channel.fromRed) &&
+            read_old_color_int(level_string, "kS11", &obj_channel.fromGreen) &&
+            read_old_color_int(level_string, "kS12", &obj_channel.fromBlue)) {
+            read_old_color_int(level_string, "kS19", &obj_channel.playerColor);
+            if (!grow_old_channels(&channels, i + 1)) goto fail;
+            channels[i++] = obj_channel;
         }
-        
-        channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-        channels[i] = obj_channel;
-        i++;
     }
 
-    char *obj_2_r = get_metadata_value(level_string, "kS13");
-    char *obj_2_g = get_metadata_value(level_string, "kS14");
-    char *obj_2_b = get_metadata_value(level_string, "kS15");
-
-    if (obj_2_r && obj_2_g && obj_2_b) {
+    {
         GDColorChannel obj_2_channel = {0};
         obj_2_channel.channelID = 1;
-        obj_2_channel.fromRed = atoi(obj_2_r);
-        obj_2_channel.fromGreen = atoi(obj_2_g);
-        obj_2_channel.fromBlue = atoi(obj_2_b);
-        
-        char *obj_2_player_color = get_metadata_value(level_string, "kS20");
-        if (obj_2_player_color) {
-            obj_2_channel.playerColor = atoi(obj_2_player_color);
+        if (read_old_color_int(level_string, "kS13", &obj_2_channel.fromRed) &&
+            read_old_color_int(level_string, "kS14", &obj_2_channel.fromGreen) &&
+            read_old_color_int(level_string, "kS15", &obj_2_channel.fromBlue)) {
+            read_old_color_int(level_string, "kS20", &obj_2_channel.playerColor);
+            int blending = 0;
+            read_old_color_int(level_string, "kA5", &blending);
+            obj_2_channel.blending = blending != 0;
+            if (!grow_old_channels(&channels, i + 1)) goto fail;
+            channels[i++] = obj_2_channel;
         }
-
-        char *obj_2_blending = get_metadata_value(level_string, "kA5");
-        if (obj_2_blending) {
-            obj_2_channel.blending = atoi(obj_2_blending) != 0;
-        }
-
-        channels = realloc(channels, sizeof(GDColorChannel) * (i + 1));
-        channels[i] = obj_2_channel;
-        i++;
     }
 
     *outArray = channels;
-
     return i;
+
+fail:
+    free(channels);
+    return -1;
 }
 
 int parse_color_channels(const char *colorString, GDColorChannel **outArray) {
@@ -1628,12 +1628,15 @@ int load_level(char *path) {
         channelCount = parse_old_channels(data, &colorChannels);
     }
 
-    load_level_info(level, data);
+    int returned = 4;
+    if (channelCount >= 0) {
+        load_level_info(level, data);
 
-    // Minimum size
-    level_info.last_obj_x = 570.f;
+        // Minimum size
+        level_info.last_obj_x = 570.f;
 
-    int returned = parse_string(data);
+        returned = parse_string(data);
+    }
 
     /* decompress_level may return the original file buffer for raw levels. */
     if (data != level) free(data);
