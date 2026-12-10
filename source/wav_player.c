@@ -2,73 +2,24 @@
 #include <stdlib.h>
 #include <string.h>
 #include "wav_player.h"
+#include "utils/gd_pcm_wav.h"
 #include "main.h"
 static ndspWaveBuf waveBufs[24];
 
 bool load_wav(const char* path, SFX* sfx) {
+    if (!path || !sfx) return false;
     FILE* f = fopen(path, "rb");
     if (!f) return false;
-
-    char chunkId[4];
-    u32 chunkSize;
-    char format[4];
-
-    fread(chunkId, 1, 4, f); // "RIFF"
-    fread(&chunkSize, 4, 1, f);
-    fread(format, 1, 4, f);  // "WAVE"
-
-    if (strncmp(chunkId, "RIFF", 4) || strncmp(format, "WAVE", 4)) {
-        // Not a real wav file
-        fclose(f);
-        return false;
-    }
-
-    // Read chunks
-    while (!feof(f)) {
-        fread(chunkId, 1, 4, f);
-        fread(&chunkSize, 4, 1, f);
-
-        if (!strncmp(chunkId, "fmt ", 4)) {
-            u16 audioFormat, numChannels, bitsPerSample;
-            u32 sampleRate;
-
-            fread(&audioFormat,   2, 1, f);
-            fread(&numChannels,   2, 1, f);
-            fread(&sampleRate,    4, 1, f);
-
-            fseek(f, 6, SEEK_CUR); // Skip byteRate + blockAlign
-
-            fread(&bitsPerSample, 2, 1, f);
-
-            if (audioFormat != 1 || bitsPerSample != 16) {
-                fclose(f);
-                return false;
-            }
-
-            sfx->channels = numChannels;
-            sfx->sampleRate = sampleRate;
-
-            // Skip rest if needed
-            if (chunkSize > 16)
-                fseek(f, chunkSize - 16, SEEK_CUR);
-
-        } else if (!strncmp(chunkId, "data", 4)) {
-            sfx->data = (int16_t*)linearAlloc(chunkSize);
-            fread(sfx->data, 1, chunkSize, f);
-
-            sfx->sampleCount = chunkSize / sizeof(int16_t);
-            fclose(f);
-            return true;
-        } else {
-            fseek(f, chunkSize, SEEK_CUR);
-        }
-    }
-
+    bool ok = gd_read_pcm_wav(f, sfx, linearAlloc, linearFree);
     fclose(f);
-    return false;
+    return ok;
 }
 
 void play_sfx(SFX* sfx, int channel) {
+    if (!sfx || !sfx->data || sfx->sampleRate <= 0 ||
+        (sfx->channels != 1 && sfx->channels != 2) ||
+        !sfx->sampleCount || sfx->sampleCount % sfx->channels ||
+        channel < 0 || channel >= (int)(sizeof(waveBufs) / sizeof(waveBufs[0]))) return;
 #ifdef __PS2__
     static unsigned ps2_sfx_log_count;
     if (ps2_sfx_log_count++ < 12)

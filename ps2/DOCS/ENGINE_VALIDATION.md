@@ -15,4 +15,4 @@ Goals: preserve rendering quality, 240 Hz physics, audio, gameplay and shared PS
 3. Real PS2 Fat/Slim boot, manual gameplay, audio, storage, repeated level loads, frame timing. Measure with and without diagnostics.
 4. No quality reductions or experimental fast paths enabled without equivalent behavior and hardware evidence.
 
-Initial status: workflow and Linux build added, execution and physical certification pending.
+Baseline 8ebb76f: native EE compile/link, all 13 host tests and inherited 3DS build passed. Physical certification pending. Subsequent changes require fresh CI.
