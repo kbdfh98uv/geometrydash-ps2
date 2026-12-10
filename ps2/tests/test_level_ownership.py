@@ -22,8 +22,10 @@ def main():
     obj = between(hdr, "typedef struct {\n    int count;", "} ObjectsArray;") + "} ObjectsArray;\n"
     alloc = between(src, "void free_arrays()", "int compare_coins(")
     load = between(src, "int load_level(char *path)", "void reload_level()")
+    decode = between(src, "char *decompress_level(char *data)", "char **split_string(")
+    decode = decode.replace("char *decompress_level(", "char *production_decompress_level(", 1)
     harness = (ROOT / "ps2/tests/level_ownership_harness.c").read_text()
-    program = harness.replace("/* OBJECTS_TYPE */", obj).replace("/* ALLOCATION_FUNCTIONS */", alloc).replace("/* LOAD_FUNCTION */", load)
+    program = harness.replace("/* OBJECTS_TYPE */", obj).replace("/* ALLOCATION_FUNCTIONS */", alloc).replace("/* LOAD_FUNCTION */", load).replace("/* DECODE_FUNCTION */", decode)
     with tempfile.TemporaryDirectory(prefix="gd-level-ownership-") as tmp:
         srcfile = Path(tmp) / "test.c"
         exe = Path(tmp) / ("test.exe" if os.name == "nt" else "test")
