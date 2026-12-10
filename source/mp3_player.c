@@ -1,3 +1,8 @@
+/* Legacy MP3-only implementation, superseded by music_player.c. Its
+ * exported audio_init, audio_exit, amplitude and other symbols collide
+ * with the active player when glob-based builds include both files.
+ * Kept for historical reference, not linked in normal builds. */
+#ifdef GD_LEGACY_MP3_PLAYER
 #include <3ds.h>
 #include "mp3_player.h"
 #include "math_helpers.h"
@@ -529,3 +534,4 @@ void stop_mp3() {
     song_sz = 0;
     song_pos = 0;
 }
+#endif

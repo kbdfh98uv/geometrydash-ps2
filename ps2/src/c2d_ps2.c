@@ -21,7 +21,9 @@
 #include "ps2_aspect.h"
 #include "ps2_ui_nav.h"
 #include "ps2_sincos.h"
+#ifdef GDPS2_EXPERIMENTAL_ATLAS_STREAMING
 #include "atlas_reader.h"
+#endif
 
 typedef struct {
     C3D_Tex compat;            /* first, for image->tex pointer */
@@ -355,6 +357,245 @@ static void apply_scissor(void)
                           y0, clip_empty ? y0 : y1-1));
 }
 
+#ifndef GDPS2_EXPERIMENTAL_ATLAS_STREAMING
+/* Preserve the upstream buffered loader until console A/B validation. */
+static int read_word(const u8 **cursor, const u8 *end, u32 *v)
+{
+    if (*cursor > end || (size_t)(end - *cursor) < 4) return 0;
+    memcpy(v, *cursor, 4);
+    *cursor += 4;
+    return 1;
+}
+
+static int read_half(const u8 **cursor, const u8 *end, u16 *v)
+{
+    if (*cursor > end || (size_t)(end - *cursor) < 2) return 0;
+    memcpy(v, *cursor, 2);
+    *cursor += 2;
+    return 1;
+}
+
+void C2D_SpriteSheetFree(C2D_SpriteSheet sheet)
+{
+    if (!sheet) return;
+    C2Di_FlushVtxBuf();
+    /* GS allocations last for the demo's lifetime; VRAM is not a free list.
+     * The game will need a real atlas cache when loading/unloading levels. */
+    if (sheet->pages) {
+        for (u32 i = 0; i < sheet->page_count; i++) {
+#ifdef PS2_DIAG_BIND_DEDUP
+            if (last_manager_bind == &sheet->pages[i].texture)
+                last_manager_bind = NULL;
+#endif
+#ifdef PS2_DIAG_FRAME_TIMING
+            diag_shadow_forget(&sheet->pages[i].texture);
+#endif
+            if (texture_streaming && gpu && sheet->pages[i].texture.Mem)
+                gsKit_TexManager_free(gpu, &sheet->pages[i].texture);
+            free(sheet->pages[i].texture.Mem);
+            free(sheet->pages[i].texture.Clut);
+        }
+    }
+    free(sheet->pages);
+    free(sheet->subtex);
+    free(sheet->page_of);
+    free(sheet);
+}
+
+C2D_SpriteSheet C2D_SpriteSheetLoadFromMem(const void *data, size_t size)
+{
+    const u8 *cursor = (const u8 *)data, *end;
+    C2D_SpriteSheet sheet = NULL;
+    const char *reason = "invalid header";
+    int problem_index = -1;
+    if (!data || !gpu || size < 12 || size > 64u * 1024u * 1024u) {
+        printf("GDPS2 ATLAS: invalid input size=%lu gs=%d\n",
+               (unsigned long)size, gpu != NULL);
+        return NULL;
+    }
+    end = cursor + size;
+    if (memcmp(cursor, "P2H1", 4)) {
+        printf("GDPS2 ATLAS: invalid magic (expected P2H1)\n");
+        return NULL;
+    }
+    cursor += 4;
+    sheet = calloc(1, sizeof(*sheet));
+    if (!sheet) {
+        printf("GDPS2 ATLAS: cannot allocate sheet descriptor\n");
+        return NULL;
+    }
+    if (!read_word(&cursor, end, &sheet->image_count) ||
+        !read_word(&cursor, end, &sheet->page_count) ||
+        sheet->image_count > 65535 || sheet->page_count == 0 ||
+        sheet->page_count > 128) goto fail;
+
+    reason = "cannot allocate sprite metadata";
+    sheet->pages = calloc(sheet->page_count, sizeof(Ps2Page));
+    sheet->subtex = calloc(sheet->image_count, sizeof(Tex3DS_SubTexture));
+    sheet->page_of = calloc(sheet->image_count, sizeof(u16));
+    if (!sheet->pages || !sheet->subtex || !sheet->page_of) goto fail;
+
+    for (u32 i = 0; i < sheet->page_count; i++) {
+        problem_index = (int)i;
+        reason = "invalid or truncated texture page";
+        Ps2Page *page = &sheet->pages[i];
+        GSTEXTURE *tex = &page->texture;
+        u16 w, h;
+        size_t bytes;
+        if (!read_half(&cursor, end, &w) || !read_half(&cursor, end, &h) ||
+            (size_t)(end - cursor) < 4 || cursor[0] != 2 ||
+            !w || !h || w > 512 || h > 512 || (w & (w-1)) || (h & (h-1))) goto fail;
+        cursor += 4;
+        bytes = (size_t)w * h;
+        if ((size_t)(end - cursor) < 1024 + bytes) goto fail;
+
+        tex->Clut = memalign(64, 1024);
+        tex->Mem = memalign(64, bytes);
+        reason = "EE RAM allocation for page/CLUT failed";
+        if (!tex->Clut || !tex->Mem) goto fail;
+        memcpy(tex->Clut, cursor, 1024);
+        cursor += 1024;
+        memcpy(tex->Mem, cursor, bytes);
+        cursor += bytes;
+        tex->Width = w;
+        tex->Height = h;
+        tex->PSM = GS_PSM_T8;
+        tex->ClutPSM = GS_PSM_CT32;
+        tex->ClutStorageMode = GS_CLUT_STORAGE_CSM1;
+        tex->Filter = GS_FILTER_LINEAR;
+        tex->TBW = w / 64;
+        if (!texture_streaming) {
+            reason = "GS VRAM reservation failed";
+            tex->Vram = gsKit_vram_alloc(gpu, gsKit_texture_size(w, h, GS_PSM_T8), GSKIT_ALLOC_USERBUFFER);
+            tex->VramClut = gsKit_vram_alloc(gpu, gsKit_texture_size(16, 16, GS_PSM_CT32), GSKIT_ALLOC_USERBUFFER);
+            if (tex->Vram == GSKIT_ALLOC_ERROR || tex->VramClut == GSKIT_ALLOC_ERROR) goto fail;
+        } else {
+            /* TexManager allocates/recycles VRAM for this page on demand;
+             * only its EE-side palette and texels remain resident here. */
+            tex->Vram = 0;
+            tex->VramClut = 0;
+            tex->Delayed = GS_SETTING_ON;
+        }
+
+        page->compat.data = tex->Mem;
+        page->compat.clut = tex->Clut;
+        page->compat.width = w;
+        page->compat.height = h;
+        page->compat.filter = GPU_LINEAR;
+        if (!texture_streaming) {
+            FlushCache(0);
+            gsKit_texture_upload(gpu, tex);
+        }
+    }
+
+    for (u32 i = 0; i < sheet->image_count; i++) {
+        problem_index = (int)i;
+        reason = "invalid/truncated sprite metadata or UV bounds";
+        u16 page, x, y, w, h, reserved;
+        Tex3DS_SubTexture *sub = &sheet->subtex[i];
+        if (!read_half(&cursor, end, &page) || !read_half(&cursor, end, &x) ||
+            !read_half(&cursor, end, &y) || !read_half(&cursor, end, &w) ||
+            !read_half(&cursor, end, &h) || !read_half(&cursor, end, &reserved) ||
+            page >= sheet->page_count ||
+            x + (u32)w > sheet->pages[page].compat.width ||
+            y + (u32)h > sheet->pages[page].compat.height) goto fail;
+        sheet->page_of[i] = page;
+        sub->width = w;
+        sub->height = h;
+        sub->left = (float)x / sheet->pages[page].compat.width;
+        sub->right = (float)(x + w) / sheet->pages[page].compat.width;
+        sub->top = 1.0f - (float)y / sheet->pages[page].compat.height;
+        sub->bottom = 1.0f - (float)(y + h) / sheet->pages[page].compat.height;
+    }
+    return sheet;
+fail:
+    printf("GDPS2 ATLAS: decode failed reason=%s index=%d bytes=%lu sprites=%lu pages=%lu\n",
+           reason, problem_index, (unsigned long)size,
+           (unsigned long)(sheet ? sheet->image_count : 0),
+           (unsigned long)(sheet ? sheet->page_count : 0));
+    C2D_SpriteSheetFree(sheet);
+    return NULL;
+}
+
+C2D_SpriteSheet C2D_SpriteSheetLoad(const char *filename)
+{
+    char path[256];
+    FILE *file;
+    long length = -1;
+    void *bytes;
+    C2D_SpriteSheet sheet;
+    if (!filename) { puts("GDPS2 ATLAS: NULL filename"); return NULL; }
+    if (snprintf(path, sizeof(path), "%s", filename) >= (int)sizeof(path)) {
+        printf("GDPS2 ATLAS: path too long: %s\n", filename);
+        return NULL;
+    }
+    char *dot = strrchr(path, '.');
+    if (dot && strcmp(dot, ".t3x") == 0) {
+        if ((size_t)(dot - path) + sizeof(".p2sheet") > sizeof(path)) {
+            printf("GDPS2 ATLAS: mapped path too long: %s\n", filename);
+            return NULL;
+        }
+        strcpy(dot, ".p2sheet");
+    }
+    file = fopen(path, "rb");
+    if (!file) {
+        printf("GDPS2 ATLAS: open failed file=%s mapped=%s errno=%d\n",
+               filename, path, errno);
+        return NULL;
+    }
+    if (fseek(file, 0, SEEK_END) || (length = ftell(file)) < 12 ||
+        length > 64 * 1024 * 1024 || fseek(file, 0, SEEK_SET)) {
+        printf("GDPS2 ATLAS: seek or size failed path=%s length=%ld errno=%d\n",
+               path, length, errno);
+        fclose(file);
+        return NULL;
+    }
+    bytes = malloc((size_t)length);
+    if (!bytes) {
+        printf("GDPS2 ATLAS: cannot allocate read buffer path=%s bytes=%ld\n", path, length);
+        fclose(file);
+        return NULL;
+    }
+    size_t got = fread(bytes, 1, (size_t)length, file);
+    if (got != (size_t)length) {
+        printf("GDPS2 ATLAS: truncated read path=%s expected=%ld got=%lu errno=%d\n",
+               path, length, (unsigned long)got, errno);
+        free(bytes);
+        fclose(file);
+        return NULL;
+    }
+    fclose(file);
+    sheet = C2D_SpriteSheetLoadFromMem(bytes, (size_t)length);
+#ifdef PS2_DIAG_FRAME_TIMING
+    if (sheet) {
+        const char *base = strrchr(filename, '/');
+        base = base ? base + 1 : filename;
+        for (u32 i = 0; i < sheet->page_count; i++) {
+            unsigned slot = diag_name_count;
+            for (unsigned k = 0; k < diag_name_count; k++)
+                if (diag_names[k].tex == &sheet->pages[i].texture) slot = k;
+            if (slot == diag_name_count) {
+                if (diag_name_count >= DIAG_NAMES_MAX) break;
+                ++diag_name_count;
+            }
+            diag_names[slot].tex = &sheet->pages[i].texture;
+            snprintf(diag_names[slot].name, sizeof(diag_names[slot].name), "%.*s#%lu",
+                     (int)strcspn(base, "."), base, (unsigned long)i);
+        }
+    }
+#endif
+    if (sheet)
+        printf("GDPS2 ATLAS: OK %s -> %s bytes=%ld sprites=%lu pages=%lu streaming=%d\n",
+               filename, path, length, (unsigned long)sheet->image_count,
+               (unsigned long)sheet->page_count, texture_streaming ? 1 : 0);
+    else
+        printf("GDPS2 ATLAS: decode failure file=%s mapped=%s bytes=%ld\n",
+               filename, path, length);
+    free(bytes);
+    return sheet;
+}
+
+#else
 void C2D_SpriteSheetFree(C2D_SpriteSheet sheet)
 {
     if (!sheet) return;
@@ -572,6 +813,8 @@ C2D_SpriteSheet C2D_SpriteSheetLoad(const char *filename)
                filename, path, length);
     return sheet;
 }
+
+#endif
 
 size_t C2D_SpriteSheetCount(C2D_SpriteSheet sheet)
 {
