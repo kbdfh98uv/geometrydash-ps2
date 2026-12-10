@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -26,6 +27,9 @@ TESTS = {
 }
 
 def main():
+    # glibc fopencookie integration (the portable Windows harness is separate).
+    if sys.platform.startswith('linux'):
+        TESTS['asset_pak_cookie_smoke'] = ['-pthread']
     with tempfile.TemporaryDirectory(prefix="gdps2-tests-") as tmp:
         for name, extra in TESTS.items():
             exe = Path(tmp) / (name + (".exe" if os.name == "nt" else ""))

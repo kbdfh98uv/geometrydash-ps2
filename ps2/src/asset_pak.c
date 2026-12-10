@@ -326,7 +326,7 @@ int PS2_PakStat(const char *key, struct stat *st)
 static ssize_t pak_read(void *cookie, char *buffer, size_t length)
 {
     PakStream *stream = cookie;
-    if (stream->position >= stream->size) return 0;
+    if (!length || stream->position >= stream->size) return 0;
     if (length > stream->size - stream->position)
         length = stream->size - stream->position;
     if (!stream->cache) {
@@ -368,11 +368,17 @@ static ssize_t pak_read(void *cookie, char *buffer, size_t length)
 static int pak_seek(void *cookie, off_t *offset, int whence)
 {
     PakStream *stream = cookie;
-    int64_t target = *offset;
-    if (whence == SEEK_CUR) target += stream->position;
-    else if (whence == SEEK_END) target += stream->size;
+    int64_t base = 0;
+    if (whence == SEEK_CUR) base = stream->position;
+    else if (whence == SEEK_END) base = stream->size;
     else if (whence != SEEK_SET) { errno = EINVAL; return -1; }
-    if (target < 0 || target > stream->size) { errno = EINVAL; return -1; }
+    const int64_t delta = *offset;
+    /* Check before addition, including extreme offsets on 64-bit hosts. */
+    if (delta < -base || delta > (int64_t)stream->size - base) {
+        errno = EINVAL;
+        return -1;
+    }
+    int64_t target = base + delta;
     stream->position = (uint32_t)target;
     *offset = (off_t)target;
     return 0;
