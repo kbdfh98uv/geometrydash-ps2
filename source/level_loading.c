@@ -350,34 +350,33 @@ char *decompress_data(unsigned char *data, int data_len, uLongf *out_len) {
 char *get_metadata_value(const char *levelString, const char *key) {
     if (!levelString || !key) return NULL;
 
-    // Find the first semicolon, which separates metadata from objects
+    // Only the metadata prefix is searchable, just as in the old parser.
     const char *end = strchr(levelString, ';');
     if (!end) return NULL;
 
-    // We'll scan only the metadata portion
-    size_t metadataLen = end - levelString;
-    char *metadata = malloc(metadataLen + 1);
-    if (!metadata) return NULL;
+    const size_t keyLen = strlen(key);
+    const char *p = levelString;
+    while (p < end) {
+        // Match strtok's behavior: consecutive delimiters produce no token.
+        while (p < end && *p == ',') ++p;
+        const char *start = p;
+        while (p < end && *p != ',') ++p;
+        const size_t len = (size_t)(p - start);
+        if (len && len == keyLen && !memcmp(start, key, len)) {
+            while (p < end && *p == ',') ++p;
+            const char *value = p;
+            while (p < end && *p != ',') ++p;
+            if (p == value) return NULL;
 
-    strncpy(metadata, levelString, metadataLen);
-    metadata[metadataLen] = '\0';
-
-    // Tokenize metadata by comma
-    char *token = strtok(metadata, ",");
-    while (token) {
-        if (strcmp(token, key) == 0) {
-            char *value = strtok(NULL, ",");  // get value after key
-            if (!value) break;
-
-            // Copy and return value
-            char *result = strdup(value);
-            free(metadata);
+            // The caller owns only the matched value, not a metadata copy.
+            const size_t valueLen = (size_t)(p - value);
+            char *result = malloc(valueLen + 1);
+            if (!result) return NULL;
+            memcpy(result, value, valueLen);
+            result[valueLen] = '\0';
             return result;
         }
-        token = strtok(NULL, ",");
     }
-    
-    free(metadata);
     return NULL;
 }
 
