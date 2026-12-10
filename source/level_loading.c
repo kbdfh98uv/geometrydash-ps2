@@ -472,10 +472,13 @@ void free_string_array(char **arr, int count) {
     free(arr);
 }
 
-void parse_color_channel(GDColorChannel *channels, int i, char *channel_string) {
+static bool parse_color_channel(GDColorChannel *channels, int i, const char *channel_string) {
     GDColorChannel channel = {0};  // Zero-initialize
     int kvCount = 0;
     char **kvs = split_string(channel_string, '_', &kvCount);
+#ifdef __PS2__
+    if (!kvs && channel_string[strspn(channel_string, "_")]) return false;
+#endif
 
 #if defined(__PSP__) || defined(__PS2__)
     channel.v2 = true;
@@ -518,6 +521,7 @@ void parse_color_channel(GDColorChannel *channels, int i, char *channel_string) 
 
     channels[i] = channel;
     free_string_array(kvs, kvCount);
+    return true;
 }
 
 
@@ -549,13 +553,15 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
     int i = 0;
 
     if (v19_bg) { // 1.9 only
-        parse_color_channel(channels, i, v19_bg);
+        bool ok = parse_color_channel(channels, i, v19_bg);
         free(v19_bg);
+        if (!ok) goto fail;
         channels[i++].channelID = CHANNEL_BG;
 
         char *ground = get_metadata_value(level_string, "kS30");
-        parse_color_channel(channels, i, ground ? ground : "");
+        ok = parse_color_channel(channels, i, ground ? ground : "");
         free(ground);
+        if (!ok) goto fail;
         channels[i++].channelID = CHANNEL_GROUND;
 
         {
@@ -565,8 +571,9 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
                     free(text);
                     goto fail;
                 }
-                parse_color_channel(channels, i, text);
+                ok = parse_color_channel(channels, i, text);
                 free(text);
+                if (!ok) goto fail;
                 channels[i++].channelID = CHANNEL_LINE;
             }
         }
@@ -577,8 +584,9 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
                     free(text);
                     goto fail;
                 }
-                parse_color_channel(channels, i, text);
+                ok = parse_color_channel(channels, i, text);
                 free(text);
+                if (!ok) goto fail;
                 channels[i++].channelID = CHANNEL_OBJ;
             }
         }
@@ -589,8 +597,9 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
                     free(text);
                     goto fail;
                 }
-                parse_color_channel(channels, i, text);
+                ok = parse_color_channel(channels, i, text);
                 free(text);
+                if (!ok) goto fail;
                 channels[i++].channelID = 1;
             }
         }
@@ -601,8 +610,9 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
                     free(text);
                     goto fail;
                 }
-                parse_color_channel(channels, i, text);
+                ok = parse_color_channel(channels, i, text);
                 free(text);
+                if (!ok) goto fail;
                 channels[i++].channelID = 2;
             }
         }
@@ -613,8 +623,9 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
                     free(text);
                     goto fail;
                 }
-                parse_color_channel(channels, i, text);
+                ok = parse_color_channel(channels, i, text);
                 free(text);
+                if (!ok) goto fail;
                 channels[i++].channelID = 3;
             }
         }
@@ -625,8 +636,9 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
                     free(text);
                     goto fail;
                 }
-                parse_color_channel(channels, i, text);
+                ok = parse_color_channel(channels, i, text);
                 free(text);
+                if (!ok) goto fail;
                 channels[i++].channelID = 4;
             }
         }
@@ -637,8 +649,9 @@ int parse_old_channels(char *level_string, GDColorChannel **outArray) {
                     free(text);
                     goto fail;
                 }
-                parse_color_channel(channels, i, text);
+                ok = parse_color_channel(channels, i, text);
                 free(text);
+                if (!ok) goto fail;
                 channels[i++].channelID = CHANNEL_3DL;
             }
         }
@@ -739,7 +752,11 @@ int parse_color_channels(const char *colorString, GDColorChannel **outArray) {
     }
 
     for (int i = 0; i < count; i++) {
-        parse_color_channel(channels, i, entries[i]);
+        if (!parse_color_channel(channels, i, entries[i])) {
+            free(channels);
+            free_string_array(entries, count);
+            return -1;
+        }
     }
 
     *outArray = channels;

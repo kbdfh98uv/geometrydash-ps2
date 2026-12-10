@@ -102,16 +102,17 @@ int main(void) {
     assert(parse_color_channels("",&c)==0 && !c && !nlive && !allocs);
     assert(parse_color_channels("|||",&c)==0 && !c && !nlive && !allocs);
     const char *modern="1_11_2_22_3_33_6_1|1_44_2_55_3_66_6_2";
-    /* Outer pointer table, two string tokens, final channel table. */
-    for(unsigned n=1;n<=4;++n) {
+    /* Four outer allocations, then nine for each channel's fields. */
+    for(unsigned n=1;n<=22;++n) {
         allocs=0; fail_alloc=n;
         assert(parse_color_channels(modern,&c)==-1 && !c && !nlive);
     }
     fail_alloc=0;
-    assert(parse_color_channels(modern,&c)==2 && nlive==1);
+    allocs=0;
+    assert(parse_color_channels(modern,&c)==2 && nlive==1 && allocs==22);
     assert(c[0].channelID==1 && c[0].fromRed==11 && c[0].fromGreen==22 && c[0].fromBlue==33);
     assert(c[1].channelID==2 && c[1].fromRed==44 && c[1].fromGreen==55 && c[1].fromBlue==66);
     test_free(c); assert(!nlive);
-    puts("PASS: legacy RGB/HSV, channel order, ten growth failures, modern outer allocation failures and empty inputs");
+    puts("PASS: legacy RGB/HSV, channel order, ten growth failures, 22 modern allocation failures and empty inputs");
     return 0;
 }

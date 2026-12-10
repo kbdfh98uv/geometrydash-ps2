@@ -12,3 +12,5 @@ Scope: native PS2 build and reproducible host tests, resource I/O correctness, a
 - Review outstanding limitations: malformed/custom level metadata, OOM-only group movement rollback, optional legacy metadata ambiguity, particle failure containment, practice ring oldest-slot loss on OOM. Avoid broad rewrites that cannot be validated.
 
 A first PR should be small and reviewable; consider separating build/CI and independent correctness patches from larger loader changes. Do not submit until the fork owner approves. Physical testing may be an explicit maintainer review item for a draft PR, but it is not completed here.
+
+The PS2 color parser now propagates explicit allocation failures from both outer channel tables and inner key/value token lists, preserving empty-field semantics. The host suite injects all 22 allocation failures for a two-channel modern fixture. Optional legacy metadata lookup failures remain indistinguishable from absent keys.
