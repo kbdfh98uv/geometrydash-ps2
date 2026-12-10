@@ -6,7 +6,7 @@ Goals: preserve rendering quality, 240 Hz physics, audio, gameplay and shared PS
 - Existing Windows BAT/PowerShell and demo targets remain unchanged.
 - Full offline EE build on Linux with PS2DEV, PS2SDK, GSKIT and the EE compiler in PATH: `make -f Makefile.ps2-engine -j2`. Requires SDK audsrv.irx and mpg123/zlib ports.
 - `python3 ps2/tools/run_host_tests.py` runs portable existing smoke tests; not a hardware test.
-- PS2 workflow compiles and links the engine in the official PS2DEV image, records its digest and exports an uncertified ELF, not a release. Image tag is mutable; pin a known passing digest after the first green run.
+- PS2 workflow compiles and links the engine in the official PS2DEV image, records its digest and exports an uncertified ELF, not a release. Image digest is pinned to the image pulled by the initial CI run (GCC 15.2.0); full link still requires validation. Host tests require mpg123 development headers.
 - Keep existing resource packaging scripts and real-console boot diagnostics.
 
 ## Acceptance gates
