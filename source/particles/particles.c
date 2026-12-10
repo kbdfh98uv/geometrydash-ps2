@@ -1,5 +1,7 @@
 #include "particles.h"
 #include <math.h>
+#include <stdint.h>
+#include <string.h>
 #include "particle_definitions.h"
 #include <stdlib.h>
 #include <3ds.h>
@@ -364,6 +366,10 @@ static float* alloc_array(int count) {
 void initParticleData(ParticleData* d, int capacity) {
     d->count = 0;
     d->capacity = capacity;
+    if (capacity <= 0 || (size_t)capacity > SIZE_MAX / sizeof(float)) {
+        memset(d, 0, sizeof(*d));
+        return;
+    }
 
     d->timeToLive = alloc_array(capacity);
     d->totalTimeToLive = alloc_array(capacity);
@@ -404,6 +410,39 @@ void initParticleData(ParticleData* d, int capacity) {
     d->degreesPerSecond = alloc_array(capacity);
     d->radius = alloc_array(capacity);
     d->deltaRadius = alloc_array(capacity);
+    /* Keep the existing allocation order and sizes. No partially allocated
+     * emitter may reach spawn/update. */
+    if (!d->timeToLive ||
+        !d->totalTimeToLive ||
+        !d->posx ||
+        !d->posy ||
+        !d->relx ||
+        !d->rely ||
+        !d->dirX ||
+        !d->dirY ||
+        !d->gravityX ||
+        !d->gravityY ||
+        !d->radialAccel ||
+        !d->tangentialAccel ||
+        !d->colorR ||
+        !d->colorG ||
+        !d->colorB ||
+        !d->colorA ||
+        !d->deltaColorR ||
+        !d->deltaColorG ||
+        !d->deltaColorB ||
+        !d->deltaColorA ||
+        !d->size ||
+        !d->deltaSize ||
+        !d->rotation ||
+        !d->deltaRotation ||
+        !d->angle ||
+        !d->degreesPerSecond ||
+        !d->radius ||
+        !d->deltaRadius) {
+        freeParticleData(d);
+        memset(d, 0, sizeof(*d));
+    }
 }
 
 void initParticleSystem(ParticleSystem* ps, const ParticleDefinition* cfg) {
@@ -411,7 +450,7 @@ void initParticleSystem(ParticleSystem* ps, const ParticleDefinition* cfg) {
     initParticleData(&ps->data, cfg->maxParticles);
 
     // Basic state
-    ps->active = true;
+    ps->active = ps->data.capacity > 0;
     ps->emitting = false;
     ps->gravityFlipped = false;
     ps->elapsed = 0.0f;

@@ -70,10 +70,11 @@ static float get_object_particle_depth(int id) {
 int load_object_particles(int id, const ParticleDefinition *cfg, bool stationary) {
     for (size_t i = 0; i < MAX_OBJECT_PS; i++) {
         if (!object_particle[i].occupied) {
-            object_particle[i].occupied = true;
-            object_particle[i].id = id;
             object_particle[i].ps.stationary = stationary;
             initParticleSystem(&object_particle[i].ps, cfg);
+            if (!object_particle[i].ps.active) return -1;
+            object_particle[i].occupied = true;
+            object_particle[i].id = id;
 
             // After the init, it resets the depth back to flat
             object_particle[i].ps.depth = get_object_particle_depth(objects.id[id]);
@@ -92,6 +93,8 @@ void free_object_particles() {
     for (size_t i = 0; i < MAX_OBJECT_PS; i++) {
         if (object_particle[i].occupied) {
             freeParticleData(&object_particle[i].ps.data);
+            object_particle[i].occupied = false;
+            object_particle[i].id = -1;
         }
     }
 }
