@@ -22,6 +22,8 @@ checkpoint) puts everything where it was. How these behave follows OpenGD
 */
 #if defined(__PSP__) || defined(__PS2__)
 #include <math.h>
+#include <limits.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -134,16 +136,21 @@ static int npulsed;
 
 /* ---- loading -------------------------------------------------------- */
 
-static void ensure_arrays(void) {
-    if (trig_of && nobjs == objects.count) return;
+static bool ensure_arrays(void) {
+    if (trig_of && nobjs == objects.count) return true;
     trig2_free();
     nobjs = objects.count;
     trig_of = malloc(sizeof(int) * nobjs);
     og_start = calloc(nobjs, sizeof(int));
     og_count = calloc(nobjs, sizeof(u8));
     trig2_obj_scale = malloc(sizeof(float) * nobjs);
-    for (int i = 0; trig_of && i < nobjs; i++) trig_of[i] = -1;
-    for (int i = 0; trig2_obj_scale && i < nobjs; i++) trig2_obj_scale[i] = 1.f;
+    if (!trig_of || !og_start || !og_count || !trig2_obj_scale) {
+        trig2_free();
+        return false;
+    }
+    for (int i = 0; i < nobjs; i++) trig_of[i] = -1;
+    for (int i = 0; i < nobjs; i++) trig2_obj_scale[i] = 1.f;
+    return true;
 }
 
 static bool is_v2_trigger(int id) {
@@ -167,8 +174,13 @@ static bool has_params(int id) {
 
 static Trig *new_trig(int obj) {
     if (ntrigs == trigs_cap) {
-        trigs_cap = trigs_cap ? trigs_cap * 2 : 256;
-        trigs = realloc(trigs, sizeof(Trig) * trigs_cap);
+        if (trigs_cap > INT_MAX / 2) return NULL;
+        int cap = trigs_cap ? trigs_cap * 2 : 256;
+        if ((size_t)cap > SIZE_MAX / sizeof(Trig)) return NULL;
+        Trig *next = realloc(trigs, sizeof(Trig) * cap);
+        if (!next) return NULL;
+        trigs = next;
+        trigs_cap = cap;
     }
     Trig *t = &trigs[ntrigs];
     memset(t, 0, sizeof(*t));
@@ -180,9 +192,8 @@ static Trig *new_trig(int obj) {
     return t;
 }
 
-void trig2_parse_object(int obj, char **tokens, int count) {
-    ensure_arrays();
-    if (!trig_of || !og_start || !og_count) return;
+bool trig2_parse_object(int obj, char **tokens, int count) {
+    if (!ensure_arrays()) return false;
 
     int id = objects.id[obj];
     Trig *t = NULL;
@@ -200,8 +211,13 @@ void trig2_parse_object(int obj, char **tokens, int count) {
                 int g = atoi(p);
                 if (g > 0 && g < MAX_GROUP) {
                     if (og_len == og_cap) {
-                        og_cap = og_cap ? og_cap * 2 : 4096;
-                        og_data = realloc(og_data, sizeof(u16) * og_cap);
+                        if (og_cap > INT_MAX / 2) return false;
+                        int cap = og_cap ? og_cap * 2 : 4096;
+                        if ((size_t)cap > SIZE_MAX / sizeof(u16)) return false;
+                        u16 *next = realloc(og_data, sizeof(u16) * cap);
+                        if (!next) return false;
+                        og_data = next;
+                        og_cap = cap;
                     }
                     og_data[og_len++] = g;
                     og_count[obj]++;
@@ -225,10 +241,11 @@ void trig2_parse_object(int obj, char **tokens, int count) {
     }
 
     // any trigger can be spawn-only (color ones too): keep that
-    if (!has_params(id) && !spawn_only) return;
+    if (!has_params(id) && !spawn_only) return true;
     t = new_trig(obj);
+    if (!t) return false;
     t->spawn_only = spawn_only;
-    if (!has_params(id)) return;
+    if (!has_params(id)) return true;
 
     for (int i = 0; i + 1 < count; i += 2) {
         int key = atoi(tokens[i]);
@@ -267,10 +284,11 @@ void trig2_parse_object(int obj, char **tokens, int count) {
             }
         }
     }
+    return true;
 }
 
-void trig2_level_loaded(void) {
-    if (!og_count) return;
+bool trig2_level_loaded(void) {
+    if (!og_count) return nobjs == 0;
 
     // the objects of each group
     memset(gm_start, 0, sizeof(gm_start));
@@ -281,6 +299,7 @@ void trig2_level_loaded(void) {
         gm_start[g + 1] += gm_start[g];
     free(gm_data);
     gm_data = malloc(sizeof(int) * (gm_start[MAX_GROUP] + 1));
+    if (!gm_data) return false;
     int fill[MAX_GROUP];
     memcpy(fill, gm_start, sizeof(fill));
     for (int o = 0; o < nobjs; o++)
@@ -291,12 +310,12 @@ void trig2_level_loaded(void) {
     free(orig_y);
     orig_x = malloc(sizeof(float) * nobjs);
     orig_y = malloc(sizeof(float) * nobjs);
-    if (orig_x && orig_y) {
-        memcpy(orig_x, objects.x, sizeof(float) * nobjs);
-        memcpy(orig_y, objects.y, sizeof(float) * nobjs);
-    }
+    if (!orig_x || !orig_y) return false;
+    memcpy(orig_x, objects.x, sizeof(float) * nobjs);
+    memcpy(orig_y, objects.y, sizeof(float) * nobjs);
 
     trig2_reset();
+    return true;
 }
 
 void trig2_free(void) {

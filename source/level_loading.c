@@ -1120,7 +1120,10 @@ int parse_gd_object(const char *objStr, int obj) {
 
 #if defined(__PSP__) || defined(__PS2__)
     // its groups and, for a 2.0 trigger, what it does
-    trig2_parse_object(obj, tokens, count);
+    if (!trig2_parse_object(obj, tokens, count)) {
+        free_string_array(tokens, count);
+        return 0;
+    }
     if (objects.id[obj] == BLUE_TP_PORTAL) note_teleport(obj, tokens, count);
 #endif
 
@@ -1366,12 +1369,18 @@ int parse_string(const char *levelString) {
         const char *src = sections[in + 1];
         size_t len = strlen(src) + 96;
         char *str = malloc(len);
-        if (!str) break;
+        if (!str) {
+            free_string_array(sections, sectionCount);
+            return 4;
+        }
         snprintf(str, len, "%s,1,%d,2,%.3f,3,%.3f,6,%.3f,4,%d,5,%d", src, ORANGE_TP_PORTAL, x, y, rot,
                  !objects.flippedH[in], objects.flippedV[in]);
         int ok = parse_gd_object(str, out);
         free(str);
-        if (!ok) break;
+        if (!ok) {
+            free_string_array(sections, sectionCount);
+            return 5;
+        }
         tp_out[k] = out;
         assign_object_to_section(out);
         out++;
@@ -1387,7 +1396,10 @@ int parse_string(const char *levelString) {
     }
 
 #if defined(__PSP__) || defined(__PS2__)
-    trig2_level_loaded();
+    if (!trig2_level_loaded()) {
+        free_string_array(sections, sectionCount);
+        return 4;
+    }
 #endif
     
     level_info.last_obj_x += (11 * 30.f);

@@ -8,9 +8,9 @@ toggle, spawn, pulse. See triggers_v2.c
 #include "color_channels.h"
 
 // level_loading.c: an object's 2.0 keys, as the level has them
-void trig2_parse_object(int obj, char **tokens, int count);
+bool trig2_parse_object(int obj, char **tokens, int count);
 // after every object is in (groups -> their objects), and when it goes
-void trig2_level_loaded(void);
+bool trig2_level_loaded(void);
 void trig2_free(void);
 // back to the level's start (death, restart)
 void trig2_reset(void);
