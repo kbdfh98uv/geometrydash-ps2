@@ -22,10 +22,24 @@ static unsigned char *read_bytes(const char *path, size_t *n) {
     return data;
 }
 int main(int argc, char **argv) {
-    assert(argc==3);
+    assert(argc==3 || argc==4);
     size_t n;
     unsigned char *input=read_bytes(argv[1],&n);
     assert(n<=INT_MAX);
+    if (argc==4) {
+        assert(n>=4 && !strcmp(argv[3],"base64"));
+        input[n]=0;
+        fix_base64_url((char *)input);
+        size_t cap=(n/4)*3;
+        unsigned char *decoded=malloc(cap+1);
+        assert(decoded);
+        decoded[cap]=0xa5;
+        int written=base64_decode((const char *)input,decoded);
+        assert(written>0 && (size_t)written<=cap && decoded[cap]==0xa5);
+        free(input);
+        input=decoded;
+        n=(size_t)written;
+    }
     uLongf length=123;
     char *out=decompress_data(input,(int)n,&length);
     if (!strcmp(argv[2],"-")) {

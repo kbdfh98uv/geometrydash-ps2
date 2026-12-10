@@ -2,6 +2,7 @@
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,8 +11,10 @@ typedef uint8_t u8;
 static ObjectsArray objects;
 static void *live[128];
 static unsigned live_count, attempts, fail_at;
+static size_t last_allocation;
 
 static void *checked_alloc(size_t n) {
+    last_allocation = n;
     if (++attempts == fail_at) return NULL;
     void *p = malloc(n);
     assert(p && live_count < 128);
@@ -94,6 +97,7 @@ static char *extract_gmd_key(const char *data,const char *key,const char *type) 
 static void fix_base64_url(char *s) { assert(is_live(s)); }
 static int base64_decode(const char *s,unsigned char *out) {
     assert(live_count==2 && is_live(s) && is_live(out));
+    assert(last_allocation==6); /* 8 encoded characters -> at most 6 bytes */
     if(decode_mode==2) return -1;
     memset(out,0x42,6);
     return 6;
