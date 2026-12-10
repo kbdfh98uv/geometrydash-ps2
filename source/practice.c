@@ -86,16 +86,34 @@ void set_checkpoint_timer(float timer) {
     }
 }
 
-void new_checkpoint() {
-    if (state.dead) return;
+static bool try_new_checkpoint(void) {
+    if (state.dead) return false;
 
-    // Wrap around
-    if (++checkpoint_pointer >= MAX_CHECKPOINTS) checkpoint_pointer = 0;
+    int next = checkpoint_pointer + 1;
+    if (next >= MAX_CHECKPOINTS) next = 0;
+    CheckpointData *check = &checkpoints[next];
 
-    // Cap checkpoint count
-    if (++checkpoint_count > MAX_CHECKPOINTS) checkpoint_count = MAX_CHECKPOINTS;
+#if defined(__PSP__) || defined(__PS2__)
+    /* Reuse the target slot exactly as before. Do not allocate a second
+     * pair of snapshots just to make a transaction. The ring is published
+     * only when both snapshots are complete. */
+    check->col_snap = col_snapshot_save(check->col_snap);
+    trig2_free_snapshot(check->trig2);
+    check->trig2 = NULL;
+    if (check->col_snap) check->trig2 = trig2_save();
+    if (!check->col_snap || !check->trig2) {
+        free(check->col_snap);
+        check->col_snap = NULL;
+        /* At capacity, the failed target was the oldest slot. Drop only
+         * that invalidated entry, preserving every newer checkpoint. */
+        if (checkpoint_count == MAX_CHECKPOINTS) --checkpoint_count;
+        set_checkpoint_timer(AUTO_CHECKPOINT_TIME);
+        return false;
+    }
+#endif
 
-    CheckpointData *check = &checkpoints[checkpoint_pointer];
+    checkpoint_pointer = next;
+    if (checkpoint_count < MAX_CHECKPOINTS) ++checkpoint_count;
 
     check->camera_x = state.camera_x;
     check->camera_y = state.camera_y;
@@ -129,29 +147,28 @@ void new_checkpoint() {
 
     check->song_offset = level_info.song_offset + state.player.timeElapsed;
 
-#if defined(__PSP__) || defined(__PS2__)
-    check->col_snap = col_snapshot_save(check->col_snap);
-#else
+#if !defined(__PSP__) && !defined(__PS2__)
     memcpy(check->channels, channels, sizeof(channels));
     memcpy(check->col_trigger_buffer, col_trigger_buffer, sizeof(col_trigger_buffer));
 #endif
 
 #if defined(__PSP__) || defined(__PS2__)
-    trig2_free_snapshot(check->trig2); // the slot's last one, if any
-    check->trig2 = trig2_save();
     memcpy(check->copy_links, copy_links, sizeof(copy_links));
     check->copy_link_count = copy_link_count;
 #endif
 
     set_checkpoint_timer(AUTO_CHECKPOINT_TIME);
+    return true;
+}
+
+void new_checkpoint() {
+    if (try_new_checkpoint()) pseudo_checkpoint_exists = false;
 }
 
 void restore_checkpoint() {
     // If auto checkpoints and flying gamemode, remove the pseudo checkpoint
     if (settingsState.autoCheckpoints && player_gamemode_is_flying(&state.old_player) && pseudo_checkpoint_exists) {
-        if (checkpoint_count > 1 && checkpoint_pointer-- == 0) {
-            checkpoint_pointer = MAX_CHECKPOINTS - 1;
-        }
+        if (checkpoint_count > 1) delete_last_checkpoint();
         pseudo_checkpoint_exists = false;
     }
 
@@ -210,6 +227,7 @@ void restore_checkpoint() {
 void delete_last_checkpoint() {
     if (checkpoint_count > 0) {
         checkpoint_count--;
+        pseudo_checkpoint_exists = false;
 
         // Wrap around pointer
         if (checkpoint_pointer-- == 0) {
@@ -276,8 +294,7 @@ void handle_auto_checkpoints(float delta) {
             case GAMEMODE_SHIP:
             case GAMEMODE_BIRD:
             case GAMEMODE_DART:
-                new_checkpoint();
-                pseudo_checkpoint_exists = true;
+                if (try_new_checkpoint()) pseudo_checkpoint_exists = true;
                 break;
 
             default:
