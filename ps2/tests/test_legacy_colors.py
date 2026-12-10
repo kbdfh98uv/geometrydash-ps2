@@ -14,7 +14,7 @@ def main():
     a = hdr.index("typedef struct {\n    int fromRed;")
     b = hdr.index("} GDColorChannel;", a) + len("} GDColorChannel;")
     c = src.index("void free_string_array(")
-    d = src.index("int parse_color_channels(", c)
+    d = src.index("GDValueType get_value_type_for_key(", c)
     harness = (ROOT / "ps2/tests/legacy_color_harness.c").read_text()
     program = harness.replace("/* COLOR_TYPE */", hdr[a:b]).replace("/* PRODUCTION_COLORS */", src[c:d])
     with tempfile.TemporaryDirectory(prefix="gdps2-legacy-colors-") as tmp:

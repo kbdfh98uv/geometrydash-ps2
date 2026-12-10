@@ -11,7 +11,7 @@ enum { CHANNEL_BG=1000, CHANNEL_GROUND, CHANNEL_LINE, CHANNEL_OBJ, CHANNEL_3DL }
 /* COLOR_TYPE */
 
 static void *live[128];
-static unsigned nlive, grows, fail_grow;
+static unsigned nlive, grows, fail_grow, allocs, fail_alloc;
 static unsigned locate(void *p) {
     unsigned i=0;
     while(i<nlive && live[i]!=p) ++i;
@@ -19,6 +19,7 @@ static unsigned locate(void *p) {
     return i;
 }
 static void *test_malloc(size_t n) {
+    if (++allocs==fail_alloc) return NULL;
     void *p=malloc(n); assert(p && nlive<128); live[nlive++]=p; return p;
 }
 static void *test_realloc(void *p,size_t n) {
@@ -95,6 +96,22 @@ int main(void) {
     assert(parse_old_channels(optional,&c)==2 && nlive==1);
     test_free(c);
     assert(!nlive);
-    puts("PASS: legacy RGB/HSV, channel order, optional metadata, ten table growth failures and zero leaked strings");
+    c=NULL;
+    allocs=0;
+    assert(parse_color_channels(NULL,&c)==0 && !c && !nlive && !allocs);
+    assert(parse_color_channels("",&c)==0 && !c && !nlive && !allocs);
+    assert(parse_color_channels("|||",&c)==0 && !c && !nlive && !allocs);
+    const char *modern="1_11_2_22_3_33_6_1|1_44_2_55_3_66_6_2";
+    /* Outer pointer table, two string tokens, final channel table. */
+    for(unsigned n=1;n<=4;++n) {
+        allocs=0; fail_alloc=n;
+        assert(parse_color_channels(modern,&c)==-1 && !c && !nlive);
+    }
+    fail_alloc=0;
+    assert(parse_color_channels(modern,&c)==2 && nlive==1);
+    assert(c[0].channelID==1 && c[0].fromRed==11 && c[0].fromGreen==22 && c[0].fromBlue==33);
+    assert(c[1].channelID==2 && c[1].fromRed==44 && c[1].fromGreen==55 && c[1].fromBlue==66);
+    test_free(c); assert(!nlive);
+    puts("PASS: legacy RGB/HSV, channel order, ten growth failures, modern outer allocation failures and empty inputs");
     return 0;
 }
