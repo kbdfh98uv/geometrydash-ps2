@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Compile shared engine with official PSP toolchain
         run: |
-          image=ghcr.io/pspdev/pspdev:latest
+          image=ghcr.io/pspdev/pspdev@sha256:d3235d66613676da8b07979d04a6f28f1330ca33f15eaa9896adb2ee3cba85ef
           docker pull "$image"
           docker image inspect --format '{{index .RepoDigests 0}}' "$image"
           docker run --rm -v "$PWD:/work" -w /work "$image" sh -ec 'psp-gcc --version; make -f Makefile.psp -j2 EBOOT.PBP; test -s EBOOT.PBP'
