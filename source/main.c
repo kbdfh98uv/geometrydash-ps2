@@ -1538,6 +1538,9 @@ void game_loop() {
 #ifdef __PSP__
     psp_log("teardown: cfg_save done\n");
 #endif
+    /* Practice snapshots belong to the departing level, not the menu or
+     * the next level's loading peak. Progress has already been saved. */
+    clear_practice_mode();
     free_particles();
 
 #ifdef __PSP__

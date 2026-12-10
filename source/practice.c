@@ -229,6 +229,7 @@ void clear_practice_mode() {
 #endif
     checkpoint_count = 0;
     checkpoint_pointer = 0;
+    pseudo_checkpoint_exists = false;
     state.practice_mode = false;
 }
 
@@ -245,7 +246,9 @@ void start_practice_mode() {
 }
 
 void exit_practice_mode() {
-    state.practice_mode = false;
+    /* Leaving practice invalidates every snapshot. Release the heap before
+     * resetting the level rather than retaining it until another level loads. */
+    clear_practice_mode();
     init_variables();
     reload_level(); 
 
