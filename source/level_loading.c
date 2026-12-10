@@ -62,7 +62,12 @@ Section *get_or_create_section(int x, int y) {
         sec = sec->next;
     }
     sec = malloc(sizeof(Section));
+    if (!sec) return NULL;
     sec->objects = malloc(sizeof(int) * 8);
+    if (!sec->objects) {
+        free(sec);
+        return NULL;
+    }
     sec->object_count = 0;
     sec->object_capacity = 8;
     sec->x = x;
@@ -85,15 +90,22 @@ void free_sections(void) {
     }
 }
 
-void assign_object_to_section(int obj) {
+static bool assign_object_to_section(int obj) {
     int sx = (int)(objects.x[obj] / SECTION_SIZE);
     int sy = (int)(objects.y[obj] / SECTION_SIZE);
     Section *sec = get_or_create_section(sx, sy);
+    if (!sec) return false;
     if (sec->object_count >= sec->object_capacity) {
-        sec->object_capacity *= 2;
-        sec->objects = realloc(sec->objects, sizeof(int) * sec->object_capacity);
+        if (sec->object_capacity > INT_MAX / 2) return false;
+        int cap = sec->object_capacity * 2;
+        if ((size_t)cap > SIZE_MAX / sizeof(int)) return false;
+        int *next = realloc(sec->objects, sizeof(int) * cap);
+        if (!next) return false;
+        sec->objects = next;
+        sec->object_capacity = cap;
     }
     sec->objects[sec->object_count++] = obj;
+    return true;
 }
 
 #if defined(__PSP__) || defined(__PS2__)
@@ -105,13 +117,26 @@ void move_object_section(int obj, float old_x, float old_y) {
     if (ox == nx && oy == ny) return;
 
     Section *sec = get_section(ox, oy);
-    for (int i = 0; i < sec->object_count; i++) {
+    int i;
+    for (i = 0; i < sec->object_count; i++) {
         if (sec->objects[i] == obj) {
             sec->objects[i] = sec->objects[--sec->object_count];
-            break;
+            /* Append to the new section. If that fails, undo the swap/remove
+             * exactly and keep position consistent with drawing/collisions. */
+            if (!assign_object_to_section(obj)) {
+                sec->objects[sec->object_count++] = sec->objects[i];
+                sec->objects[i] = obj;
+                objects.x[obj] = old_x;
+                objects.y[obj] = old_y;
+            }
+            return;
         }
     }
-    assign_object_to_section(obj);
+    /* Preserve the original repair path for objects without an old entry. */
+    if (!assign_object_to_section(obj)) {
+        objects.x[obj] = old_x;
+        objects.y[obj] = old_y;
+    }
 }
 #endif
 
@@ -1358,7 +1383,10 @@ int parse_string(const char *levelString) {
             return 5;
         }
 
-        assign_object_to_section(i);
+        if (!assign_object_to_section(i)) {
+            free_string_array(sections, sectionCount);
+            return 4;
+        }
     }
 
 #if defined(__PSP__) || defined(__PS2__)
@@ -1387,7 +1415,10 @@ int parse_string(const char *levelString) {
             return 5;
         }
         tp_out[k] = out;
-        assign_object_to_section(out);
+        if (!assign_object_to_section(out)) {
+            free_string_array(sections, sectionCount);
+            return 4;
+        }
         out++;
     }
 #endif
