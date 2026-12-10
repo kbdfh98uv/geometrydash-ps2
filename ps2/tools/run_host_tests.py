@@ -9,6 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 CC = shlex.split(os.environ.get("CC", "cc"))
 TESTS = {
+    "atlas_reader_smoke": [],
     "sprite_sort_small_smoke": [],
     "level_split_smoke": [],
     "aspect_4_3_smoke": [],

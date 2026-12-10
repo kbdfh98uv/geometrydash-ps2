@@ -21,6 +21,7 @@
 #include "ps2_aspect.h"
 #include "ps2_ui_nav.h"
 #include "ps2_sincos.h"
+#include "atlas_reader.h"
 
 typedef struct {
     C3D_Tex compat;            /* first, for image->tex pointer */
@@ -354,22 +355,6 @@ static void apply_scissor(void)
                           y0, clip_empty ? y0 : y1-1));
 }
 
-static int read_word(const u8 **cursor, const u8 *end, u32 *v)
-{
-    if (*cursor > end || (size_t)(end - *cursor) < 4) return 0;
-    memcpy(v, *cursor, 4);
-    *cursor += 4;
-    return 1;
-}
-
-static int read_half(const u8 **cursor, const u8 *end, u16 *v)
-{
-    if (*cursor > end || (size_t)(end - *cursor) < 2) return 0;
-    memcpy(v, *cursor, 2);
-    *cursor += 2;
-    return 1;
-}
-
 void C2D_SpriteSheetFree(C2D_SpriteSheet sheet)
 {
     if (!sheet) return;
@@ -397,31 +382,30 @@ void C2D_SpriteSheetFree(C2D_SpriteSheet sheet)
     free(sheet);
 }
 
-C2D_SpriteSheet C2D_SpriteSheetLoadFromMem(const void *data, size_t size)
+static C2D_SpriteSheet load_atlas(Ps2AtlasReader *reader, size_t size)
 {
-    const u8 *cursor = (const u8 *)data, *end;
+    u8 magic[4], counts[8];
     C2D_SpriteSheet sheet = NULL;
     const char *reason = "invalid header";
     int problem_index = -1;
-    if (!data || !gpu || size < 12 || size > 64u * 1024u * 1024u) {
+    if (!gpu || size < 12 || size > 64u * 1024u * 1024u) {
         printf("GDPS2 ATLAS: invalid input size=%lu gs=%d\n",
                (unsigned long)size, gpu != NULL);
         return NULL;
     }
-    end = cursor + size;
-    if (memcmp(cursor, "P2H1", 4)) {
+    if (!PS2_AtlasRead(reader, magic, sizeof(magic)) || memcmp(magic, "P2H1", 4)) {
         printf("GDPS2 ATLAS: invalid magic (expected P2H1)\n");
         return NULL;
     }
-    cursor += 4;
     sheet = calloc(1, sizeof(*sheet));
     if (!sheet) {
         printf("GDPS2 ATLAS: cannot allocate sheet descriptor\n");
         return NULL;
     }
-    if (!read_word(&cursor, end, &sheet->image_count) ||
-        !read_word(&cursor, end, &sheet->page_count) ||
-        sheet->image_count > 65535 || sheet->page_count == 0 ||
+    if (!PS2_AtlasRead(reader, counts, sizeof(counts))) goto fail;
+    sheet->image_count = PS2_AtlasU32(counts);
+    sheet->page_count = PS2_AtlasU32(counts + 4);
+    if (sheet->image_count > 65535 || sheet->page_count == 0 ||
         sheet->page_count > 128) goto fail;
 
     reason = "cannot allocate sprite metadata";
@@ -435,23 +419,24 @@ C2D_SpriteSheet C2D_SpriteSheetLoadFromMem(const void *data, size_t size)
         reason = "invalid or truncated texture page";
         Ps2Page *page = &sheet->pages[i];
         GSTEXTURE *tex = &page->texture;
+        u8 page_header[8];
         u16 w, h;
         size_t bytes;
-        if (!read_half(&cursor, end, &w) || !read_half(&cursor, end, &h) ||
-            (size_t)(end - cursor) < 4 || cursor[0] != 2 ||
-            !w || !h || w > 512 || h > 512 || (w & (w-1)) || (h & (h-1))) goto fail;
-        cursor += 4;
+        if (!PS2_AtlasRead(reader, page_header, sizeof(page_header))) goto fail;
+        w = PS2_AtlasU16(page_header);
+        h = PS2_AtlasU16(page_header + 2);
+        if (page_header[4] != 2 || !w || !h || w > 512 || h > 512 ||
+            (w & (w-1)) || (h & (h-1))) goto fail;
         bytes = (size_t)w * h;
-        if ((size_t)(end - cursor) < 1024 + bytes) goto fail;
+        if (reader->remaining < 1024 + bytes) goto fail;
 
         tex->Clut = memalign(64, 1024);
         tex->Mem = memalign(64, bytes);
         reason = "EE RAM allocation for page/CLUT failed";
         if (!tex->Clut || !tex->Mem) goto fail;
-        memcpy(tex->Clut, cursor, 1024);
-        cursor += 1024;
-        memcpy(tex->Mem, cursor, bytes);
-        cursor += bytes;
+        reason = "truncated texture page payload";
+        if (!PS2_AtlasRead(reader, tex->Clut, 1024) ||
+            !PS2_AtlasRead(reader, tex->Mem, bytes)) goto fail;
         tex->Width = w;
         tex->Height = h;
         tex->PSM = GS_PSM_T8;
@@ -486,12 +471,16 @@ C2D_SpriteSheet C2D_SpriteSheetLoadFromMem(const void *data, size_t size)
     for (u32 i = 0; i < sheet->image_count; i++) {
         problem_index = (int)i;
         reason = "invalid/truncated sprite metadata or UV bounds";
-        u16 page, x, y, w, h, reserved;
+        u8 record[12];
+        u16 page, x, y, w, h;
         Tex3DS_SubTexture *sub = &sheet->subtex[i];
-        if (!read_half(&cursor, end, &page) || !read_half(&cursor, end, &x) ||
-            !read_half(&cursor, end, &y) || !read_half(&cursor, end, &w) ||
-            !read_half(&cursor, end, &h) || !read_half(&cursor, end, &reserved) ||
-            page >= sheet->page_count ||
+        if (!PS2_AtlasRead(reader, record, sizeof(record))) goto fail;
+        page = PS2_AtlasU16(record);
+        x = PS2_AtlasU16(record + 2);
+        y = PS2_AtlasU16(record + 4);
+        w = PS2_AtlasU16(record + 6);
+        h = PS2_AtlasU16(record + 8);
+        if (page >= sheet->page_count ||
             x + (u32)w > sheet->pages[page].compat.width ||
             y + (u32)h > sheet->pages[page].compat.height) goto fail;
         sheet->page_of[i] = page;
@@ -512,12 +501,18 @@ fail:
     return NULL;
 }
 
+C2D_SpriteSheet C2D_SpriteSheetLoadFromMem(const void *data, size_t size)
+{
+    if (!data) return NULL;
+    Ps2AtlasReader reader = { .memory = data, .remaining = size };
+    return load_atlas(&reader, size);
+}
+
 C2D_SpriteSheet C2D_SpriteSheetLoad(const char *filename)
 {
     char path[256];
     FILE *file;
     long length = -1;
-    void *bytes;
     C2D_SpriteSheet sheet;
     if (!filename) { puts("GDPS2 ATLAS: NULL filename"); return NULL; }
     if (snprintf(path, sizeof(path), "%s", filename) >= (int)sizeof(path)) {
@@ -545,22 +540,11 @@ C2D_SpriteSheet C2D_SpriteSheetLoad(const char *filename)
         fclose(file);
         return NULL;
     }
-    bytes = malloc((size_t)length);
-    if (!bytes) {
-        printf("GDPS2 ATLAS: cannot allocate read buffer path=%s bytes=%ld\n", path, length);
-        fclose(file);
-        return NULL;
-    }
-    size_t got = fread(bytes, 1, (size_t)length, file);
-    if (got != (size_t)length) {
-        printf("GDPS2 ATLAS: truncated read path=%s expected=%ld got=%lu errno=%d\n",
-               path, length, (unsigned long)got, errno);
-        free(bytes);
-        fclose(file);
-        return NULL;
-    }
+    /* Read palette and texels directly into their final aligned allocations.
+     * The FILE may be a ROMFS/PAK cookie; only sequential fread is required. */
+    Ps2AtlasReader reader = { .file = file, .remaining = (size_t)length };
+    sheet = load_atlas(&reader, (size_t)length);
     fclose(file);
-    sheet = C2D_SpriteSheetLoadFromMem(bytes, (size_t)length);
 #ifdef PS2_DIAG_FRAME_TIMING
     if (sheet) {
         const char *base = strrchr(filename, '/');
@@ -586,7 +570,6 @@ C2D_SpriteSheet C2D_SpriteSheetLoad(const char *filename)
     else
         printf("GDPS2 ATLAS: decode failure file=%s mapped=%s bytes=%ld\n",
                filename, path, length);
-    free(bytes);
     return sheet;
 }
 
