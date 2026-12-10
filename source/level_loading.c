@@ -394,7 +394,14 @@ char *decompress_level(char *data) {
 
     fix_base64_url(b64);
 
-    unsigned char *decoded = malloc(strlen(b64));
+    /* Each complete group of four characters writes at most three bytes.
+     * Keep the separate staging buffer and existing decoder semantics. */
+    size_t encoded_len = strlen(b64);
+    if (encoded_len < 4 || encoded_len > INT_MAX) {
+        free(b64);
+        return NULL;
+    }
+    unsigned char *decoded = malloc((encoded_len / 4) * 3);
     if (!decoded) {
         free(b64);
         return NULL;
