@@ -391,7 +391,7 @@ int play_mp3(char *path, bool loop, float seek) {
 
     seek_target = seek;
 
-    int32_t priority = 0x30;
+    s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
     // ... then subtract 1, as lower number => higher actual priority ...
     priority -= 1;
@@ -490,7 +490,7 @@ int play_mp3_buf(void *buf, size_t sz, bool loop, float seek) {
     song_sz = sz;
     song_pos = 0;
 
-    int32_t priority = 0x30;
+    s32 priority = 0x30;
     svcGetThreadPriority(&priority, CUR_THREAD_HANDLE);
     priority -= 1;
     priority = priority < 0x18 ? 0x18 : priority;
