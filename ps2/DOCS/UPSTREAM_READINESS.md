@@ -5,7 +5,7 @@ Scope: native PS2 build and reproducible host tests, resource I/O correctness, a
 ## Acceptance checks
 
 - Compare upstream main and the proposed head; review the complete diff, not just passing CI.
-- Require host regression suite, full EE compile/link and inherited 3DS build on the exact proposed head. Shared PSP runtime/build verification is still open.
+- Require host regression suite, full EE compile/link and inherited 3DS build on the exact proposed head. PSP compile/link is now included in CI using the official PSPDEV image (record the pulled digest; pin after the first verified build). PSP runtime verification is still open.
 - Exercise PCSX2 using packaged resources and repeat load/restart/exit, practice ring wrap, color transitions, teleports, audio, save/load and menus. The codec checks cover the 18 bundled GMD files, not every playable level or all visual behavior.
 - Real PS2: boot on supported setup, load and replay representative dense and light levels, compare identical assets/settings to upstream, test storage paths and audio; measure peak EE heap, GS VRAM usage and frame time with equivalent diagnostics. No physical certification is implied by compilation or host fault injection.
 - Preserve the original resource packaging and Windows build paths; do not bundle copyrighted third-party assets or built game resources in a PR.
