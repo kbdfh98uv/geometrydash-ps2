@@ -717,13 +717,25 @@ int parse_color_channels(const char *colorString, GDColorChannel **outArray) {
     int count = 0;
     // Split string into each channel
     char **entries = split_string(colorString, '|', &count);
-    if (!entries) return 0;
+    if (!entries) {
+        /* Empty input has no channels. On PS2 the splitter also returns
+         * NULL on allocation failure; nonempty fields must not fall back
+         * to unrelated legacy colors in that case. */
+#ifdef __PS2__
+        if (colorString[strspn(colorString, "|")]) return -1;
+#endif
+        return 0;
+    }
+    if (!count) {
+        free_string_array(entries, count);
+        return 0;
+    }
 
     GDColorChannel *channels = malloc(sizeof(GDColorChannel) * count);
     if (!channels) {
         output_log("Couldn't alloc color channels\n");
         free_string_array(entries, count);
-        return 0;
+        return -1;
     }
 
     for (int i = 0; i < count; i++) {
